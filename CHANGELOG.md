@@ -5,6 +5,13 @@ versions follow [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+### Fixed
+
+- Where powerd sets the screen's blanking, a run no longer turns it back on when it ends (10 minutes without input
+  then switched the monitor off).
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

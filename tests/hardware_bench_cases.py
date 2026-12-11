@@ -145,6 +145,22 @@ class SuiteConfig(unittest.TestCase):
             self.assertTrue((home / 'modules' / 'hb_percentiles.php').exists())
 
 
+class Screen(unittest.TestCase):
+    def test_the_suite_leaves_the_screen_to_powerd(self):
+        path = os.environ['PATH']
+        self.addCleanup(os.environ.__setitem__, 'PATH', path)
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 'systemctl'
+            os.environ['PATH'] = d + ':' + path
+            for status, want in ((0, '1'), (3, None)):
+                f.write_text(f'#!/bin/sh\nexit {status}\n')
+                f.chmod(0o755)
+                env = pts.Suite(Path(d), '/bin/false').env()
+                self.assertEqual(env.get('PTS_SCREENSAVER_PM_ALREADY_INHIBITED'), want)
+            os.environ['PATH'] = '/nonexistent'
+            self.assertNotIn('PTS_SCREENSAVER_PM_ALREADY_INHIBITED', pts.Suite(Path(d), '/bin/false').env())
+
+
 class Conditions(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()

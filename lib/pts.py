@@ -28,6 +28,15 @@ def find_binary():
     return b if b and os.access(b, os.X_OK) else None
 
 
+def keeps_screen_on():
+    """Whether powerd (njhoffman's dotfiles) runs, which sets the screen's blanking itself."""
+    try:
+        return subprocess.run(['systemctl', '--user', '--quiet', 'is-active', 'powerd.service'], check=False,
+                              stderr=subprocess.DEVNULL, timeout=5).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 class Suite:
     def __init__(self, home=None, binary=None):
         self.home = Path(home or default_home())
@@ -89,6 +98,9 @@ class Suite:
 
     def env(self, **extra):
         env = dict(os.environ, PTS_USER_PATH_OVERRIDE=str(self.home) + '/')
+        if keeps_screen_on():
+            # the suite's screensaver module turns blanking back on when it ends
+            env['PTS_SCREENSAVER_PM_ALREADY_INHIBITED'] = '1'
         env.update({k: str(v) for k, v in extra.items() if v is not None})
         return env
 

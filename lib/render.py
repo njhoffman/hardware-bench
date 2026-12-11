@@ -62,6 +62,11 @@ def data_note(t):
     return ', '.join(notes)
 
 
+def added(a):
+    """A test added to a run later (store.add), with the conditions then when they were off."""
+    return f"{a['key']} ({', '.join([a['at'][:16].replace('T', ' '), *a.get('warnings', [])])})"
+
+
 def by_component(tests):
     for c in COMPONENTS:
         rows = [t for t in tests if t['component'] == c]
@@ -105,6 +110,8 @@ def terminal(rec, color=False, warnings=()):
         out.append(p('head', 'PassMark  ') + p('text', '  '.join(
             f'{k} {number(pm[v])}' for k, v in (('CPU Mark', 'cpu_mark'), ('Memory Mark', 'memory_mark'),
                                                  ('single thread', 'single_thread')) if pm.get(v) is not None)))
+    for a in rec.get('added', []):
+        out.append(p('dim', f'added {added(a)}'))
     for s in rec.get('skipped', []):
         out.append(p('dim', f"skipped {s['key']}: {s['reason']}"))
     out.append('')
@@ -142,6 +149,8 @@ def md_host(rec):
         out += ['', 'PassMark: ' + ', '.join(
             f'{k} {number(pm[v])}' for k, v in (('CPU Mark', 'cpu_mark'), ('Memory Mark', 'memory_mark'),
                                                  ('single thread', 'single_thread')) if pm.get(v) is not None) + '.']
+    if rec.get('added'):
+        out += ['', 'Added later: ' + '; '.join(added(a) for a in rec['added']) + '.']
     skipped = rec.get('skipped') or []
     if skipped:
         out += ['', 'Skipped: ' + '; '.join(f"{s['key']} ({s['reason']})" for s in skipped) + '.']

@@ -8,6 +8,7 @@ PTS_USER_PATH_OVERRIDE, and uploads are made impossible, not just unasked.
 """
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -115,6 +116,25 @@ class Suite:
             if line.startswith('{'):
                 return json.loads(line)
         raise RuntimeError(f'no percentile data for {name}')
+
+    def errors(self, name):
+        """What the suite says went wrong, by test ('pts/fio'), for tests of result file name without a value."""
+        out = {}
+        try:
+            root = ET.parse(self.results_dir(name) / 'composite.xml').getroot()
+        except (OSError, ET.ParseError):
+            return out
+        for result in root.iter('Result'):
+            test = re.sub(r'-[\d.]+$', '', result.findtext('Identifier') or '')
+            for e in result.iter('Entry'):
+                try:
+                    error = json.loads(e.findtext('JSON') or '{}').get('error')
+                except (ValueError, AttributeError):
+                    continue
+                if error and not e.findtext('Value'):
+                    # the test's own message follows "E: ", after the suite's about each try
+                    out[test] = error.rpartition('E: ')[2].strip()
+        return out
 
     def system(self, name):
         """Hardware and software lines the suite recorded with the result."""

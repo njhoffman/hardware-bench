@@ -21,7 +21,7 @@ Guidance for Claude Code in this repository.
 - `lib/percentile.py` — scores to percentiles, component and overall scores.
 - `lib/pt.py` — PassMark pt autorun in a temp dir with its network blocked, `results_all.yml` parsing.
 - `lib/conditions.py` — load, battery, power profile, display (`HB_SYS`, `HB_LOAD` for tests).
-- `lib/store.py` — run records (`HB_RESULTS`) and the notes file (`HB_NOTES`); `lib/render.py` — terminal bars, the markdown block.
+- `lib/store.py` — run records (`HB_RESULTS`) and the notes file (`HB_NOTES`), `add` (`--add`: results put into an earlier run); `lib/render.py` — terminal bars, the markdown block.
 
 ## Invariants
 

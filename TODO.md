@@ -17,14 +17,9 @@ Reviewed: 2026-11-01
   preset only matches when that mode is available; otherwise the suite falls
   back to its default and the recorded arguments show it) and the other
   `--full` tests.
-- [ ] **pt autorun.** (p2) [test] (added 2026-11-01) `--full` runs `pt -r 3` in a temp dir with
-  its proxies pointed at a closed port and reads `results_all.yml`.
-  Unchecked: whether autorun exits by itself or waits for a key, whether the
-  proxy block stops its upload (it might also show an error), and the YAML
-  layout: `pt.parse` finds `SUMM_CPU`, `SUMM_ME` and the `CPU_*`/`ME_*` keys
-  anywhere in the document, guessed from the binary's strings. Needs a
-  terminal and the sudo password; fix `lib/pt.py` from a real
-  `results_all.yml`.
+- [x] **pt autorun.** (p2) [test] (added 2026-11-01) (done 2026-12-11 05:33) `pt -r 3` exits by itself,
+  without asking to upload, and `pt.parse` reads every score from a real `results_all.yml`
+  (kept in the tests).
 
 ## 2. Packaging and docs
 

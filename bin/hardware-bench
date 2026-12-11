@@ -38,6 +38,10 @@ def die(msg):
     sys.exit(1)
 
 
+def wants_passmark(args):
+    return 'passmark' in args.only if args.only is not None else args.full
+
+
 def match(test, results):
     """The module's result for test: same suite test, the wanted unit if several."""
     cands = [r for r in results if r['test'] == test.test]
@@ -63,9 +67,11 @@ def entry(test, r, retrieved):
     }
 
 
-def plan(tests, args, gpu_skip):
-    times = 3 if args.full else 1
-    out = [f"{'full' if args.full else 'quick'} set, {times} run(s) per test"]
+def plan(tests, args, gpu_skip, times, target):
+    what = 'only ' + ', '.join(args.only) if args.only is not None else 'full set' if args.full else 'quick set'
+    out = [f'{what}, {times} run(s) per test']
+    if target:
+        out.append(f"added to the run of {target['started'][:16].replace('T', ' ')}")
     for i, p in enumerate(sets.passes(tests), 1):
         out.append(f'suite run {i}: ' + ' '.join(t.test for t in p))
         presets = ';'.join(x for x in (t.preset() for t in p) if x)
@@ -73,8 +79,8 @@ def plan(tests, args, gpu_skip):
             out.append(f'  PRESET_OPTIONS={presets}')
     if gpu_skip:
         out.append(f'GPU tests skipped: {gpu_skip}')
-    if args.full and not args.only:
-        out.append('then PassMark pt -r 3 (CPU + memory; asks for sudo; network blocked)')
+    if wants_passmark(args):
+        out.append('PassMark pt -r 3 (CPU + memory; asks for sudo; network blocked)')
     return '\n'.join(out)
 
 
@@ -94,11 +100,22 @@ def cmd_run(args):
     elif not conditions.has_display():
         gpu_skip = 'no display'
     try:
-        tests = sets.select(args.full, gpu=gpu_skip is None, only=args.only)
+        # passmark is not one of the suite's tests
+        only = None if args.only is None else [k for k in args.only if k != 'passmark']
+        tests = sets.select(args.full, gpu=gpu_skip is None, only=only)
     except ValueError as e:
         die(str(e))
+    host = store.hostname()
+    target = None
+    if args.add:
+        if args.only is None:
+            die('--add needs --only: which tests to add (see hardware-bench list)')
+        target = store.latest(host, complete=True)
+        if target is None or target['set'] == 'only':
+            die(f'no quick or full run of {host} to add to')
+    times = target['runs_per_test'] if target else 3 if args.full else 1
     if args.dry_run:
-        print(plan(tests, args, gpu_skip))
+        print(plan(tests, args, gpu_skip, times, target))
         return 0
     suite = pts.Suite()
     if tests and not suite.binary:
@@ -110,16 +127,14 @@ def cmd_run(args):
     if cond['busy'] and not args.yes and not confirm('The machine is busy; run anyway?'):
         return 1
 
-    host = store.hostname()
     started = datetime.now().astimezone().isoformat(timespec='seconds')
     stamp = started[:16].replace('-', '').replace(':', '').replace('T', '-')
-    times = 3 if args.full else 1
-    rec = {'host': host, 'started': started, 'set': 'only' if args.only else 'full' if args.full else 'quick',
+    rec = {'host': host, 'started': started, 'set': 'only' if args.only is not None else 'full' if args.full else 'quick',
            'runs_per_test': times, 'conditions': cond, 'warnings': warn,
            'suite': {}, 'system': {}, 'tests': [], 'skipped': [], 'passmark': None}
     if gpu_skip:
         rec['skipped'] += [{'key': t.key, 'reason': gpu_skip}
-                           for t in sets.select(args.full, only=args.only) if t.needs_display]
+                           for t in sets.select(args.full, only=only) if t.needs_display]
 
     if tests:
         suite.configure()
@@ -134,23 +149,24 @@ def cmd_run(args):
             rec['suite']['system_type'] = data.get('system_type')
             retrieved = datetime.fromtimestamp(data.get('retrieved', 0)).astimezone().isoformat(timespec='seconds')
             rec['data_retrieved'] = retrieved
+            errors = suite.errors(name)
             for t in group:
                 r = match(t, data.get('results', []))
                 if r is None or r.get('value') is None:
-                    rec['skipped'].append({'key': t.key, 'reason': 'no result value'})
+                    rec['skipped'].append({'key': t.key, 'reason': errors.get(t.test) or 'no result value'})
                 else:
                     rec['tests'].append(entry(t, r, retrieved))
 
-    if args.full and not args.only:
+    if wants_passmark(args):
         binary = pt.find_binary()
         if not binary:
             rec['skipped'].append({'key': 'passmark', 'reason': 'pt not installed (README: Requirements)'})
         elif not sys.stdin.isatty():
             rec['skipped'].append({'key': 'passmark', 'reason': 'no terminal for its sudo prompt'})
         else:
-            rec['passmark'] = pt.run(binary)
-            if rec['passmark'] is None:
-                rec['skipped'].append({'key': 'passmark', 'reason': 'pt wrote no results'})
+            rec['passmark'], why = pt.run(binary, suite.home)
+            if why:
+                rec['skipped'].append({'key': 'passmark', 'reason': why})
 
     if suite.stray:
         warn.append(f'the suite created {suite.stray} despite its config; check it and remove it')
@@ -161,6 +177,14 @@ def cmd_run(args):
     rec['finished'] = datetime.now().astimezone().isoformat(timespec='seconds')
     if not rec['tests'] and not rec['passmark']:
         die('nothing ran: ' + '; '.join(f"{s['key']}: {s['reason']}" for s in rec['skipped']))
+    if target:
+        added = store.add(target, rec)
+        target['tests'].sort(key=lambda t: order.get(t['key'], 99))
+        target['summary'] = pc.summarize(target['tests'])
+        print(f"\nadded to the run of {target['started'][:16].replace('T', ' ')}: {', '.join(added)}")
+        for s in rec['skipped']:
+            print(f"hardware-bench: skipped {s['key']}: {s['reason']}", file=sys.stderr)
+        rec = target
     path = store.save(rec)
     print()
     print(render.terminal(rec, render.use_color(sys.stdout)))
@@ -193,7 +217,7 @@ def cmd_list(_args):
     for t in sets.TESTS:
         opts = ', '.join(f'{k}={v}' for k, v in t.options)
         print(f"{'full ' if t.full_only else 'quick'}  {t.component:6}  {t.key:16}  {t.test}" + (f'  [{opts}]' if opts else ''))
-    print('full   pt              PassMark pt -r 3 (CPU Mark, Memory Mark)')
+    print('full   cpu     passmark          PassMark pt -r 3 (CPU Mark, Memory Mark)')
     return 0
 
 
@@ -205,7 +229,8 @@ def main(argv):
         p.add_argument('--full', action='store_true', help='every test, three runs each, plus PassMark pt')
         p.add_argument('--no-gpu', action='store_true', help='skip the GPU tests')
         p.add_argument('--offline', action='store_true', help="use the suite's bundled percentile data")
-        p.add_argument('--only', type=lambda s: [x for x in s.split(',') if x], help='only these test keys (see list)')
+        p.add_argument('--only', type=lambda s: [x for x in s.split(',') if x], help='only these test keys (see list), comma-separated')
+        p.add_argument('--add', action='store_true', help='with --only: put the results into the latest quick or full run')
         p.add_argument('-y', '--yes', action='store_true', help='run even when the machine is busy')
         p.add_argument('-n', '--dry-run', action='store_true', help='print the plan')
     show = sub.add_parser('show', help="a host's latest run")

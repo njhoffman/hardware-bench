@@ -14,6 +14,7 @@ import tempfile
 
 import yaml
 
+LAST = 'pt-results_all.yml'
 NO_NETWORK = 'http://127.0.0.1:9'
 KEYS = {
     'SUMM_CPU': 'cpu_mark', 'SUMM_ME': 'memory_mark', 'CPU_SINGLETHREAD': 'single_thread',
@@ -56,12 +57,24 @@ def parse(text):
     return out
 
 
-def run(binary):
-    """Run CPU + memory suites (autorun 3); the parsed marks, or None."""
+def run(binary, keep=None):
+    """Run CPU + memory suites (autorun 3); (the parsed marks, None) or (None, why not).
+
+    pt's own results file is kept in the directory keep, as LAST.
+    """
     with tempfile.TemporaryDirectory(prefix='hardware-bench-pt.') as d:
         subprocess.run([binary, '-r', '3'], cwd=d, env=offline_env(), check=False)
         f = Path(d) / 'results_all.yml'
         if not f.exists():
-            return None
-        marks = parse(f.read_text(errors='replace'))
-        return marks or None
+            return None, 'pt wrote no results'
+        text = f.read_text(errors='replace')
+        if keep:
+            Path(keep).mkdir(parents=True, exist_ok=True)
+            (Path(keep) / LAST).write_text(text)
+    try:
+        marks = parse(text)
+    except yaml.YAMLError:
+        marks = {}
+    if not marks:
+        return None, 'no scores found in what pt wrote' + (f' ({Path(keep) / LAST})' if keep else '')
+    return marks, None

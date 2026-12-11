@@ -5,6 +5,20 @@ versions follow [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- `--add` (with `--only`) puts the results into this machine's latest quick or full run, so a test that failed
+  there, or a better try at one, does not need the whole set again. The run lists what was added and when.
+- `--only passmark` runs PassMark pt alone.
+
+### Changed
+
+- A skipped test says why when the suite knows, e.g. the header file its build did not find.
+- pt's own results file is kept (`pt-results_all.yml` in `HB_PTS_HOME`), and a pt that ran without scores that could
+  be read is told apart from one that did not run.
+
 ## [0.1.2] - 2026-11-27
 
 ### Changed

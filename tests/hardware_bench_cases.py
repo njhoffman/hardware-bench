@@ -182,11 +182,34 @@ class Conditions(unittest.TestCase):
 
 
 class PassMark(unittest.TestCase):
-    def test_parse_finds_marks_anywhere(self):
-        text = 'Version:\n  Major: 11\nResults:\n  Results Complete: true\n  SUMM_CPU: 9391.2\n  SUMM_ME: 1918\n' \
-               '  CPU_SINGLETHREAD: 2020\n  Other: [ {ME_LATENCY: 67} ]\nSystemInformation:\n  Processor: x\n'
-        self.assertEqual(pt.parse(text), {'cpu_mark': 9391.2, 'memory_mark': 1918.0, 'single_thread': 2020.0,
-                                          'memory_latency': 67.0})
+    def test_parse_the_file_pt_writes(self):
+        # cut from a real results_all.yml (pt 11.0.1001)
+        text = textwrap.dedent("""\
+            BaselineInfo:
+              WebDBID: -1
+              TimeStamp: 20261211113319
+            Version:
+              Major: 11
+              SpecialBuildName: ""
+            Results:
+              Results Complete: true
+              NumTestProcesses: 8
+              CPU_INTEGER_MATH: 9989.0846666666657
+              CPU_SINGLETHREAD: 846.33370292239181
+              m_CPU_enc_SHA: 2045884952.1997666
+              ME_LATENCY: 86.199905309198229
+              SUMM_CPU: 3004.4821838829203
+              SUMM_ME: 899.94017016209966
+            SystemInformation:
+              Device: ""
+              Processor: 11th Gen Intel Core i7-1195G7 @ 2.90GHz
+              MemModuleInfo:
+                iNumMemSticks: 0
+            Checksum: 81DFFC5F942B3E7354D60B7765101A19C8EC8E47
+            """)
+        self.assertEqual({k: round(v) for k, v in pt.parse(text).items()},
+                         {'cpu_mark': 3004, 'memory_mark': 900, 'single_thread': 846, 'integer_math': 9989,
+                          'memory_latency': 86})
 
     def test_network_is_blocked(self):
         env = pt.offline_env()
@@ -205,6 +228,23 @@ def record(host='host-a', **kw):
            'summary': pc.summarize(tests), 'system': {'Processor': 'Test CPU'}, 'data_retrieved': '2026-10-31T14:30:00'}
     rec.update(kw)
     return rec
+
+
+    def test_run_keeps_what_pt_wrote(self):
+        with tempfile.TemporaryDirectory() as d:
+            def stub(body):
+                f = Path(d) / 'pt'
+                f.write_text('#!/bin/sh\n' + body + '\n')
+                f.chmod(0o755)
+                return pt.run(str(f), Path(d) / 'keep')
+            self.assertEqual(stub('exit 127'), (None, 'pt wrote no results'))
+            self.assertEqual(stub('echo "SUMM_CPU: 9000" >results_all.yml'), ({'cpu_mark': 9000.0}, None))
+            kept = Path(d) / 'keep' / pt.LAST
+            self.assertEqual(kept.read_text(), 'SUMM_CPU: 9000\n')
+            for bad in ('Other: 1', '{'):
+                marks, why = stub(f'echo "{bad}" >results_all.yml')
+                self.assertIsNone(marks)
+                self.assertIn(str(kept), why)
 
 
 class Render(unittest.TestCase):
@@ -248,6 +288,38 @@ class Store(unittest.TestCase):
             store.save(record(started='2026-11-02T09:05:00-05:00', set='only'), d)
             self.assertEqual(store.latest('host-a', d)['set'], 'only')
             self.assertEqual(store.latest('host-a', d, complete=True)['started'][:10], '2026-11-01')
+
+
+class Add(unittest.TestCase):
+    def test_results_replace_skips_and_earlier_results(self):
+        target = record(skipped=[{'key': 'passmark', 'reason': 'x'}, {'key': 'kernel-build', 'reason': 'y'}])
+        new = dict(target['tests'][0], value=60000.0)
+        rec = {'started': '2026-11-03T09:05:00-05:00', 'conditions': {}, 'warnings': ['on battery'], 'tests': [new],
+               'passmark': {'cpu_mark': 9000.0}, 'skipped': [{'key': 'kernel-build', 'reason': 'no gelf.h'},
+                                                             {'key': 'fio-randread', 'reason': 'failed'}]}
+        self.assertEqual(store.add(target, rec), ['coremark', 'passmark'])
+        self.assertEqual([(t['key'], t['value']) for t in target['tests']], [('coremark', 60000.0), ('fio-randread', 505.0)])
+        self.assertEqual(target['passmark'], {'cpu_mark': 9000.0})
+        self.assertEqual(target['skipped'], [{'key': 'kernel-build', 'reason': 'no gelf.h'}])
+        store.add(target, dict(rec, started='2026-11-04T09:05:00-05:00', passmark=None))
+        self.assertEqual([(a['key'], a['at'][:10]) for a in target['added']],
+                         [('passmark', '2026-11-03'), ('coremark', '2026-11-04')])
+        self.assertIn('added passmark (2026-11-03 09:05, on battery)', render.terminal(target))
+        self.assertIn('Added later: passmark (2026-11-03 09:05, on battery); coremark', render.md_host(target))
+
+
+class SuiteErrors(unittest.TestCase):
+    def test_the_tests_own_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = pts.Suite(Path(d), '/bin/false')
+            self.assertEqual(s.errors('x'), {})
+            s.results_dir('x').mkdir(parents=True)
+            entry = '<Result><Identifier>pts/{}-1.18.0</Identifier><Data><Entry><Value>{}</Value><JSON>{}</JSON></Entry></Data></Result>'
+            failed = json.dumps({'error': 'The test quit. The test quit. E: elf.h:10:10: fatal error: gelf.h: No such file'})
+            (s.results_dir('x') / 'composite.xml').write_text(
+                '<P>' + entry.format('build-linux-kernel', '', failed) + entry.format('fio', '5', failed)
+                + entry.format('c-ray', '', '') + '</P>')
+            self.assertEqual(s.errors('x'), {'pts/build-linux-kernel': 'elf.h:10:10: fatal error: gelf.h: No such file'})
 
 
 class Run(unittest.TestCase):
@@ -313,6 +385,42 @@ class Run(unittest.TestCase):
         self.assertIn({'key': 'passmark', 'reason': 'pt not installed (README: Requirements)'}, rec['skipped'])
         self.assertEqual(len(rec['tests']), 12)
         self.assertIn('unigine-heaven', {s['key'] for s in rec['skipped']})
+
+    def test_add_to_the_latest_run(self):
+        r = self.cli('--only', 'kernel-build', '--add')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('no quick or full run of testhost', r.stderr)
+        self.assertIn('--add needs --only', self.cli('--add').stderr)
+        self.assertEqual(self.cli('--full').returncode, 0)
+        results = self.t / 'results' / 'testhost'
+        path = next(results.glob('*.json'))
+        # a full run from earlier, without its kernel build
+        rec = json.loads(path.read_text())
+        path.unlink()
+        rec['started'] = '2026-01-02T03:04:00-06:00'
+        rec['tests'] = [t for t in rec['tests'] if t['key'] != 'kernel-build']
+        rec['skipped'].append({'key': 'kernel-build', 'reason': 'no result value'})
+        store.save(rec, self.t / 'results')
+        dry = self.cli('--only', 'kernel-build,passmark', '--add', '-n').stdout
+        self.assertIn('3 run(s) per test', dry)
+        self.assertIn('added to the run of 2026-01-02 03:04', dry)
+        self.assertIn('PassMark pt', dry)
+        r = self.cli('--only', 'kernel-build', '--add')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([p.name for p in results.glob('*.json')], ['2026-01-02-0304.json'])
+        rec = store.latest('testhost', self.t / 'results')
+        self.assertEqual(rec['set'], 'full')
+        self.assertIn('kernel-build', [t['key'] for t in rec['tests']])
+        self.assertNotIn('kernel-build', [s['key'] for s in rec['skipped']])
+        self.assertIn('passmark', [s['key'] for s in rec['skipped']])
+        self.assertEqual([c['times'] for c in self.calls() if c['argv'][0] == 'batch-benchmark'][-1], '3')
+        self.assertIn('Added later: kernel-build', (self.t / 'notes.md').read_text())
+        # nothing ran: the run stays as it is
+        before = (results / '2026-01-02-0304.json').read_text()
+        r = self.cli('--only', 'passmark', '--add')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('nothing ran: passmark: pt not installed', r.stderr)
+        self.assertEqual((results / '2026-01-02-0304.json').read_text(), before)
 
     def test_missing_suite_and_dry_run_and_show(self):
         r = self.cli('-n')

@@ -9,6 +9,8 @@ hardware-bench -n               # the plan, nothing run
 hardware-bench                  # quick set: one run per test, about 10 minutes
 hardware-bench --full           # every test three times, plus PassMark pt (about an hour)
 hardware-bench --only coremark,stream-copy
+hardware-bench --only passmark,kernel-build --add
+                                # only these, into the latest quick or full run
 hardware-bench show [HOST]      # a host's latest run
 hardware-bench report           # rewrite the notes file from the saved runs
 hardware-bench list             # the tests in each set

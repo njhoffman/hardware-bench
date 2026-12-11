@@ -60,7 +60,7 @@ TESTS = (
 def select(full=False, gpu=True, only=None):
     """Tests for one run: the quick set, or every test with full."""
     out = [t for t in TESTS if (full or not t.full_only) and (gpu or not t.needs_display)]
-    if only:
+    if only is not None:
         unknown = set(only) - {t.key for t in TESTS}
         if unknown:
             raise ValueError('unknown test: ' + ', '.join(sorted(unknown)))

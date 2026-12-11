@@ -55,6 +55,26 @@ def latest(host, root=None, complete=False):
     return recs[0] if recs else None
 
 
+def add(target, rec):
+    """Put rec's results (a run of some tests) into target, an earlier run; the keys added.
+
+    A test that gave no result this time keeps its earlier one, or gets the new reason it was skipped.
+    """
+    new = {t['key']: t for t in rec['tests']}
+    old = {t['key'] for t in target['tests']}
+    target['tests'] = [new.get(t['key'], t) for t in target['tests']] + [t for k, t in new.items() if k not in old]
+    keys = list(new)
+    if rec.get('passmark'):
+        target['passmark'] = rec['passmark']
+        keys.append('passmark')
+    why = {s['key']: s for s in rec['skipped']}
+    target['skipped'] = [why.get(s['key'], s) for s in target.get('skipped', []) if s['key'] not in keys]
+    earlier = [a for a in target.get('added', []) if a['key'] not in keys]
+    target['added'] = earlier + [{'key': k, 'at': rec['started'], 'conditions': rec['conditions'],
+                                  'warnings': rec['warnings']} for k in keys]
+    return keys
+
+
 def hosts(root=None):
     root = Path(root or results_root())
     return sorted(p.name for p in root.iterdir() if p.is_dir() and any(p.glob('*.json'))) if root.is_dir() else []

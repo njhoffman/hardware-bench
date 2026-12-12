@@ -5,6 +5,23 @@ versions follow [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+
+- `--help` in a new layout (Usage, Description, Arguments, Switches, Environment, Files, Examples, See also), with
+  examples for every command; `COMMAND --help`, `COMMAND -h` and `help COMMAND` print the same. It wraps to the
+  terminal (or an fzf preview) and is colored on a terminal (`NO_COLOR` turns colors off, `CLICOLOR_FORCE=1` on).
+- `hardware-bench completion zsh|bash`: completion of commands, switches, the test keys `--only` takes and the
+  hosts `show` takes. `hardware-bench manpage`: the man page. `just install` links both where the shells and
+  `man` find them.
+- `-V`, `--version`.
+
+### Changed
+
+- A command has to come first: `hardware-bench --full show` and `hardware-bench --full run` are errors now, where
+  the first ran show and the second dropped `--full`. An unknown command is an error with exit status 2.
+
 ## [0.2.1] - 2026-12-11
 
 ### Fixed

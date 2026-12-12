@@ -1,0 +1,258 @@
+.TH HARDWARE-BENCH 1 "" "hardware-bench" "User Commands"
+.SH NAME
+hardware\-bench \- Benchmark this machine and rank it among OpenBenchmarking.org results
+.SH SYNOPSIS
+.br
+hardware\-bench [switches]
+.br
+hardware\-bench COMMAND [ARGUMENTS] [switches]
+.br
+hardware\-bench [run] [switches]
+.br
+hardware\-bench [run] \-\-only=KEYS [\-\-add] [switches]
+.br
+hardware\-bench show [HOST] [switches]
+.br
+hardware\-bench report
+.br
+hardware\-bench list
+.br
+hardware\-bench completion zsh | bash
+.br
+hardware\-bench manpage
+.br
+hardware\-bench help [COMMAND]
+.SH DESCRIPTION
+Benchmarks this machine through the Phoronix Test Suite, with uploads turned off, and ranks every score among OpenBenchmarking.org results, per test, per component (CPU, memory, GPU, disk) and overall. Without a command it runs the run command.
+.SH COMMANDS
+.SS run
+Benchmark this machine and save the run (the default command).
+.PP
+.nf
+hardware\-bench [run] [switches]
+hardware\-bench [run] \-\-only=KEYS [\-\-add] [switches]
+.fi
+.PP
+Runs the quick set (one run per test, about 10 minutes) or, with \-\-full, every test three times plus PassMark pt (about an hour), through the Phoronix Test Suite with uploads turned off. Each score gets its percentile among OpenBenchmarking.org results; the run is saved under HB_RESULTS and the generated block of the notes file is rewritten. GPU tests are skipped without a display, and a busy machine asks before it starts.
+.PP
+Switches:
+.TP
+.B \-\-full
+Every test, three runs each, plus PassMark pt (about an hour)
+.TP
+.B \-\-no\-gpu
+Skip the GPU tests (they are skipped anyway without a display)
+.TP
+.B \-\-offline
+Use only the percentile data bundled with the suite's test profiles (early 2022), no OpenBenchmarking.org lookups
+.TP
+.B \-\-only=KEYS
+Only these tests, comma\-separated keys; passmark is PassMark pt (coremark, pybench, stream\-copy, gputest\-plot3d, fio\-randread, c\-ray, openssl\-rsa4096, sysbench\-cpu, kernel\-build, stream\-triad, ramspeed, cachebench\-read, unigine\-heaven, fio\-seqread, passmark)
+.TP
+.B \-\-add
+With \-\-only: put the results into this machine's latest quick or full run, with its runs per test
+.TP
+.B \-y, \-\-yes
+Run on a busy machine without asking
+.TP
+.B \-n, \-\-dry\-run
+Print the plan (sets, suite runs, presets) without running anything
+.PP
+Examples:
+.TP
+.B hardware\-bench \-n
+Print the quick set's plan, nothing run
+.TP
+.B hardware\-bench
+The quick set: one run per test, about 10 minutes
+.TP
+.B hardware\-bench \-\-full
+Every test three times, plus PassMark pt
+.TP
+.B hardware\-bench \-\-only=coremark,stream\-copy
+Only these two tests, saved as a run of their own
+.TP
+.B hardware\-bench \-\-only=passmark,kernel\-build \-\-add
+Run these two and put them into the latest quick or full run
+.SS show
+Print a host's latest run.
+.PP
+.nf
+hardware\-bench show [HOST] [switches]
+.fi
+.PP
+Prints the latest saved run of HOST, or of this machine: a bar per test with its percentile, then the components and the overall score.
+.PP
+Arguments:
+.TP
+.I HOST
+A host with runs under HB_RESULTS (default: this machine)
+.PP
+Switches:
+.TP
+.B \-\-json
+Print the whole run record as JSON
+.PP
+Examples:
+.TP
+.B hardware\-bench show
+This machine's latest run
+.TP
+.B hardware\-bench show charon \-\-json
+charon's latest run as JSON
+.SS report
+Rewrite the notes file from the saved runs.
+.PP
+.nf
+hardware\-bench report
+.fi
+.PP
+Rewrites the generated block of the notes file from each host's latest quick or full run: a section per host and a comparison of the machines. The rest of the file is left alone.
+.PP
+Examples:
+.TP
+.B hardware\-bench report
+Rewrite the block in $HB_NOTES
+.SS list
+Print the tests of the quick and full sets.
+.PP
+.nf
+hardware\-bench list
+.fi
+.PP
+One line per test: its set (quick, or full only), component, key (what \-\-only takes), suite test and preset options.
+.PP
+Examples:
+.TP
+.B hardware\-bench list
+Every test with its key
+.SS completion
+Print the zsh or bash completion script.
+.PP
+.nf
+hardware\-bench completion zsh | bash
+.fi
+.PP
+The script completes the commands, switches, test keys for \-\-only and hosts for show. just install links the generated copies in share/completions where the shells load them.
+.PP
+Arguments:
+.TP
+.I zsh
+The zsh script, for a directory in $fpath as _hardware\-bench
+.TP
+.I bash
+The bash script, for ~/.local/share/bash\-completion/completions/hardware\-bench
+.PP
+Examples:
+.TP
+.B hardware\-bench completion zsh > ~/.cache/zsh/completions/_hardware\-bench
+Write the zsh completion where zsh finds it
+.TP
+.B hardware\-bench completion bash | less
+Read the bash completion
+.SS manpage
+Print the man page (roff).
+.PP
+.nf
+hardware\-bench manpage
+.fi
+.PP
+The man page comes from the same spec as the help. just install links the generated copy, share/man/hardware\-bench.1, into ~/.local/share/man/man1.
+.PP
+Examples:
+.TP
+.B hardware\-bench manpage | man \-l \-
+Read the man page without installing it
+.SS help
+Print the help of hardware\-bench or of one of its commands.
+.PP
+.nf
+hardware\-bench help [COMMAND]
+.fi
+.PP
+hardware\-bench help COMMAND, COMMAND \-\-help and COMMAND \-h print the same text.
+.PP
+Arguments:
+.TP
+.I COMMAND
+One of the commands in hardware\-bench \-\-help
+.PP
+Examples:
+.TP
+.B hardware\-bench help run
+The help of run
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+Print this help, or a command's with COMMAND \-\-help
+.TP
+.B \-V, \-\-version
+Print the version
+.TP
+.B \-\-full
+Every test, three runs each, plus PassMark pt (about an hour)
+.TP
+.B \-\-no\-gpu
+Skip the GPU tests (they are skipped anyway without a display)
+.TP
+.B \-\-offline
+Use only the percentile data bundled with the suite's test profiles (early 2022), no OpenBenchmarking.org lookups
+.TP
+.B \-\-only=KEYS
+Only these tests, comma\-separated keys; passmark is PassMark pt (coremark, pybench, stream\-copy, gputest\-plot3d, fio\-randread, c\-ray, openssl\-rsa4096, sysbench\-cpu, kernel\-build, stream\-triad, ramspeed, cachebench\-read, unigine\-heaven, fio\-seqread, passmark)
+.TP
+.B \-\-add
+With \-\-only: put the results into this machine's latest quick or full run, with its runs per test
+.TP
+.B \-y, \-\-yes
+Run on a busy machine without asking
+.TP
+.B \-n, \-\-dry\-run
+Print the plan (sets, suite runs, presets) without running anything
+.SH ENVIRONMENT
+.TP
+.B HB_RESULTS
+Where runs are saved, as HOST/DATE.json (default: $XDG_DATA_HOME/hardware\-bench/results)
+.TP
+.B HB_NOTES
+The notes file whose generated block is rewritten (default: $XDG_DATA_HOME/hardware\-bench/hardware.md)
+.TP
+.B HB_PTS_HOME
+The Phoronix Test Suite's own home, nothing goes to ~/.phoronix\-test\-suite (default: $XDG_DATA_HOME/hardware\-bench/pts)
+.TP
+.B HB_PTS
+The phoronix\-test\-suite launcher (default: the one on PATH)
+.TP
+.B HB_PT
+The PassMark pt binary (default: pt on PATH)
+.TP
+.B HB_HOST
+The host name runs are saved under (default: this machine's)
+.TP
+.B XDG_DATA_HOME
+The base of the default paths above (default: ~/.local/share)
+.TP
+.B NO_COLOR
+Turns colors off; CLICOLOR_FORCE=1 turns them on in a pipe (help only)
+.SH FILES
+.TP
+.I $HB_RESULTS/HOST/DATE.json
+One run: conditions, scores, percentiles, skipped tests
+.TP
+.I $HB_NOTES
+Notes; only the part between the hardware\-bench:begin and :end markers is rewritten
+.SH EXAMPLES
+.TP
+.B hardware\-bench \-n
+Print the quick set's plan, nothing run
+.TP
+.B hardware\-bench \-\-full
+Every test three times, plus PassMark pt (about an hour)
+.TP
+.B hardware\-bench show
+This machine's latest run
+.TP
+.B hardware\-bench list
+The tests of each set, with the keys \-\-only takes
+.SH SEE ALSO
+hardware\-bench COMMAND \-\-help prints the help of each command; the README in the repository lists the requirements.

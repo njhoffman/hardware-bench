@@ -13,16 +13,28 @@ test *ARGS:
 lint:
     pyflakes bin/hardware-bench lib/*.py tests/*.py
 
-# symlink bin/hardware-bench into ~/.local/bin (or $XDG_BIN_HOME); refuses to replace anything that is not a symlink
+# regenerate the man page, the completions and the README usage block from lib/clispec.py
+docs:
+    python3 lib/helpfmt.py --write
+
+# symlink bin/hardware-bench into ~/.local/bin (or $XDG_BIN_HOME), the man page into ~/.local/share/man/man1 and the
+# completions where zsh and bash load them; refuses to replace anything that is not a symlink
 install:
     #!/usr/bin/env bash
     set -euo pipefail
-    src="$(pwd -P)/bin/hardware-bench"
-    dest="${XDG_BIN_HOME:-$HOME/.local/bin}/hardware-bench"
-    mkdir -p "${dest%/*}"
-    if [[ -e "$dest" && ! -L "$dest" ]]; then
-      echo "install: $dest exists and is not a symlink; remove it first" >&2
-      exit 1
-    fi
-    ln -sfn "$src" "$dest"
-    echo "$dest -> $src"
+    root="$(pwd -P)"
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    link() {
+      local src="$root/$1" dest="$2"
+      mkdir -p "${dest%/*}"
+      if [[ -e "$dest" && ! -L "$dest" ]]; then
+        echo "install: $dest exists and is not a symlink; remove it first" >&2
+        return 1
+      fi
+      ln -sfn "$src" "$dest"
+      echo "$dest -> $src"
+    }
+    link bin/hardware-bench "${XDG_BIN_HOME:-$HOME/.local/bin}/hardware-bench"
+    link share/man/hardware-bench.1 "$data/man/man1/hardware-bench.1"
+    link share/completions/_hardware-bench "${XDG_CACHE_HOME:-$HOME/.cache}/zsh/completions/_hardware-bench"
+    link share/completions/hardware-bench.bash "$data/bash-completion/completions/hardware-bench"

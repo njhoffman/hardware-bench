@@ -24,6 +24,10 @@ Reviewed: 2026-11-01
 ## 2. Packaging and docs
 
 - [x] **Add a LICENSE.** (p2) [chore] (done 2026-11-02 15:47) MIT, 2026-11-02.
+- [x] **Help in help-format v1.** (p2) [feature] (added 2026-12-12) (done 2026-12-12 00:09) `--help`, `SUB --help` and
+  `help SUB` in the layout of help-format v1 (~/.claude/CLAUDE.md), with a man page and zsh and
+  bash completions generated from one spec, installed by `just install`, and a test that fails
+  when one of them is out of date.
 - [ ] **Install the suite from the repo.** (p3) [feature] (added 2026-11-01) The pinned suite
   (version, checksum, PHP packages, wrapper) is documented in the README but
   installed by a dotfiles recipe; a `just deps` would make the repo

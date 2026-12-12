@@ -1,21 +1,9 @@
 #!/usr/bin/env python3
 """Benchmark this machine and rank it among OpenBenchmarking.org results.
 
-Usage: hardware-bench [run] [--full] [--no-gpu] [--offline] [--only KEY,...] [-y] [-n]
-       hardware-bench show [HOST] [--json]
-       hardware-bench report
-       hardware-bench list
-
-run (default) runs the quick set (about 10 minutes, one run per test) or with
---full every test three times plus PassMark pt (about an hour), through the
-Phoronix Test Suite with uploads turned off. Each score gets its world-wide
-percentile, the run is saved as <results>/<host>/<date>.json, and the
-generated block in the notes file is rewritten (results: HB_RESULTS, default
-~/.local/share/hardware-bench/results; notes: HB_NOTES, default
-~/.local/share/hardware-bench/hardware.md). GPU tests are
-skipped without a display. -n prints the plan; -y skips the busy-machine
-question. show prints a host's latest run, report rewrites hardware.md from
-the saved runs, list prints the tests.
+The commands, switches and their help are in lib/clispec.py: hardware-bench --help,
+or COMMAND --help, prints them (lib/helpfmt.py renders it, the man page and the
+completions from the same spec).
 """
 import argparse
 from datetime import datetime, timezone
@@ -24,7 +12,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'lib'))
+import clispec as spec  # noqa: E402
 import conditions  # noqa: E402
+import helpfmt  # noqa: E402
 import percentile as pc  # noqa: E402
 import pt  # noqa: E402
 import pts  # noqa: E402
@@ -33,9 +23,9 @@ import sets  # noqa: E402
 import store  # noqa: E402
 
 
-def die(msg):
+def die(msg, status=1):
     print(f'hardware-bench: {msg}', file=sys.stderr)
-    sys.exit(1)
+    sys.exit(status)
 
 
 def wants_passmark(args):
@@ -221,32 +211,72 @@ def cmd_list(_args):
     return 0
 
 
+class Parser(argparse.ArgumentParser):
+    """argparse without its own help; errors name the help to read."""
+
+    def error(self, message):
+        die(f'{message} (see {self.prog} --help)', status=2)
+
+
+def parser(name, switches, positionals=()):
+    p = Parser(prog=name, add_help=False)
+    for s in switches:
+        forms = ([f"-{s['short']}"] if s['short'] else []) + [f"--{s['long']}"]
+        p.add_argument(*forms, dest=s['long'].replace('-', '_'), **s['parse'])
+    for dest, kw in positionals:
+        p.add_argument(dest, **kw)
+    return p
+
+
+POSITIONALS = {'show': (('host', {'nargs': '?'}),),
+               'completion': (('shell', {'choices': ('zsh', 'bash')}),),
+               'help': (('command', {'nargs': '?'}),)}
+
+
+def show_help(name):
+    if name is not None and spec.command(name) is None:
+        die(f"unknown command '{name}' (see {spec.NAME} --help)", status=2)
+    sys.stdout.write(helpfmt.help_text(name) + '\n')
+    return 0
+
+
 def main(argv):
-    ap = argparse.ArgumentParser(prog='hardware-bench', description=__doc__.split('\n')[0])
-    sub = ap.add_subparsers(dest='cmd')
-    run = sub.add_parser('run', help='benchmark this machine (default)')
-    for p in (ap, run):
-        p.add_argument('--full', action='store_true', help='every test, three runs each, plus PassMark pt')
-        p.add_argument('--no-gpu', action='store_true', help='skip the GPU tests')
-        p.add_argument('--offline', action='store_true', help="use the suite's bundled percentile data")
-        p.add_argument('--only', type=lambda s: [x for x in s.split(',') if x], help='only these test keys (see list), comma-separated')
-        p.add_argument('--add', action='store_true', help='with --only: put the results into the latest quick or full run')
-        p.add_argument('-y', '--yes', action='store_true', help='run even when the machine is busy')
-        p.add_argument('-n', '--dry-run', action='store_true', help='print the plan')
-    show = sub.add_parser('show', help="a host's latest run")
-    show.add_argument('host', nargs='?')
-    show.add_argument('--json', action='store_true')
-    sub.add_parser('report', help='rewrite the generated block in hardware.md')
-    sub.add_parser('list', help='the tests in each set')
-    args = ap.parse_args(argv)
-    if args.cmd == 'show':
+    args = list(argv)
+    end = args.index('--') if '--' in args else len(args)
+    first = args[0] if args else None
+    name = first if first in spec.COMMAND_NAMES else None
+    if first is not None and name is None and not first.startswith('-'):
+        die(f"unknown command '{first}' (see {spec.NAME} --help)", status=2)
+    if any(a in ('-h', '--help') for a in args[:end]):
+        # help --help is help's own help; help COMMAND --help is COMMAND's
+        if name == 'help' and len(args) > 1 and not args[1].startswith('-'):
+            name = args[1]
+        return show_help(name)
+    if name is None and any(a in ('-V', '--version') for a in args[:end]):
+        print(f'{spec.NAME} {spec.version()}')
+        return 0
+    if name is None:
+        args = parser(spec.NAME, [s for s in spec.PROGRAM['switches'] if s['long'] not in ('help', 'version')]
+                      ).parse_args(args)
+        return cmd_run(args)
+    cmd = spec.command(name)
+    args = parser(f'{spec.NAME} {name}', cmd.get('switches', ()), POSITIONALS.get(name, ())).parse_args(args[1:])
+    if name == 'help':
+        return show_help(args.command)
+    if name == 'run':
+        return cmd_run(args)
+    if name == 'show':
         return cmd_show(args)
-    if args.cmd == 'report':
+    if name == 'report':
         report()
         return 0
-    if args.cmd == 'list':
+    if name == 'list':
         return cmd_list(args)
-    return cmd_run(args)
+    if name == 'completion':
+        sys.stdout.write(helpfmt.zsh_completion() if args.shell == 'zsh' else helpfmt.bash_completion())
+        return 0
+    sys.stdout.write(helpfmt.manpage())
+    return 0
 
 
 if __name__ == '__main__':

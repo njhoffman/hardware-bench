@@ -7,11 +7,18 @@ Guidance for Claude Code in this repository.
 - `just test [bats options]` — the suite: `tests/hardware-bench.bats` runs
   `tests/hardware_bench_cases.py` (unittest, stub suite and pt) and the CLI.
   One case class: `python3 tests/hardware_bench_cases.py Run`.
-- `just lint` — pyflakes. `just install` — link `bin/hardware-bench` into `~/.local/bin`.
+- `just lint` — pyflakes. `just install` — link `bin/hardware-bench` into `~/.local/bin`, the man
+  page and the zsh and bash completions where `man` and the shells find them.
+- `just docs` — regenerate `share/` (man page, completions) and the README usage block from
+  `lib/clispec.py`; the `Help` cases fail while one is out of date.
 
 ## Layout
 
-- `bin/hardware-bench` — CLI (run, show, report, list); puts `lib/` on `sys.path`.
+- `bin/hardware-bench` — CLI (run, show, report, list, completion, manpage, help); puts `lib/` on
+  `sys.path` and builds its argument parsers from `lib/clispec.py`.
+- `lib/clispec.py` — the command-line spec: commands, switches (with allowed values), arguments,
+  examples, environment. `lib/helpfmt.py` renders `--help` (help-format v1, ~/.claude/CLAUDE.md),
+  the man page, the completions and the README block from it. A change to the CLI goes there.
 - `lib/sets.py` — the quick and full test sets (suite test, presets, unit, component).
 - `lib/pts.py` — the suite under its own home (`HB_PTS_HOME`): writes
   `user-config.xml` before each call (uploads off, every directory inside the

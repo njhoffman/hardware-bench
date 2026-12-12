@@ -1,17 +1,24 @@
 """hardware-bench: percentiles, test sets, suite config, conditions, pt parsing, rendering, and a run against a stub suite."""
+import importlib.machinery
+import importlib.util
 import json
 import os
+import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'lib'))
+import clispec  # noqa: E402
 import conditions  # noqa: E402
+import helpfmt  # noqa: E402
 import percentile as pc  # noqa: E402
 import pt  # noqa: E402
 import pts  # noqa: E402
@@ -471,6 +478,215 @@ class Run(unittest.TestCase):
         r = self.cli('show', 'testhost')
         self.assertEqual(r.returncode, 0)
         self.assertIn('! busy', r.stdout)
+
+
+SECTIONS = ('Usage', 'Description', 'Commands', 'Arguments', 'Switches', 'Environment', 'Files', 'Examples',
+            'See also')
+ANSI = re.compile(r'\x1b\[[0-9;]*m')
+
+
+def load_cli():
+    """bin/hardware-bench as a module, for its parsers."""
+    loader = importlib.machinery.SourceFileLoader('hardware_bench_cli', str(ROOT / 'bin' / 'hardware-bench'))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def sections(text):
+    """{heading: body lines} of a help text, and the headings in order."""
+    out, order, cur = {}, [], None
+    for line in text.splitlines()[2:]:
+        m = re.match(r'^([A-Z][a-z ]*):$', line)
+        if m:
+            cur = m.group(1)
+            order.append(cur)
+            out[cur] = []
+        elif cur and line:
+            out[cur].append(line)
+    return out, order
+
+
+def switch_labels(body):
+    """The first column of a Switches section: its labels, without the Global switches line."""
+    return [re.split(r'  +', line[2:])[0] for line in body
+            if re.match(r'^  [^ ]', line) and not line.startswith('  Global switches:')]
+
+
+class Help(unittest.TestCase):
+    """--help in help-format v1, and the files generated from the same spec."""
+
+    def cli(self, *args, **env):
+        e = {k: v for k, v in os.environ.items() if k not in ('NO_COLOR', 'CLICOLOR_FORCE', 'FZF_PREVIEW_COLUMNS')}
+        e.update(COLUMNS='80', **env)
+        start = time.monotonic()
+        r = subprocess.run([str(ROOT / 'bin' / 'hardware-bench'), *args], env=e, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        return r, time.monotonic() - start
+
+    def all_helps(self):
+        yield None, helpfmt.program_help()
+        for c in clispec.COMMANDS:
+            yield c['name'], helpfmt.command_help(c)
+
+    def test_generated_files_are_current(self):
+        self.assertEqual(helpfmt.stale(), [], 'run just docs')
+
+    def test_layout(self):
+        for name, text in self.all_helps():
+            lines = text.splitlines()
+            head = f'hardware-bench {name}' if name else 'hardware-bench'
+            self.assertTrue(lines[0].startswith(head + ' - '), lines[0])
+            summary = lines[0][len(head) + 3:]
+            self.assertLessEqual(len(summary), 70, summary)
+            self.assertFalse(summary.endswith('.'), summary)
+            self.assertEqual(lines[1], '')
+            body, order = sections(text)
+            self.assertIn('Usage', order)
+            self.assertEqual(order, [s for s in SECTIONS if s in order], name)
+            for line in lines[1:]:
+                self.assertTrue(line == '' or line.startswith('  ') or line[:-1] in SECTIONS
+                                or line.startswith('Run hardware-bench'), (name, line))
+                self.assertLessEqual(len(line), 80, (name, line))
+            self.assertNotIn('\n\n\n', text)
+            for u in body['Usage']:
+                self.assertTrue(u.startswith('  hardware-bench'), u)
+            cmds = [line for line in body.get('Examples', []) if re.match(r'^  [^ ]', line)]
+            self.assertTrue(1 <= len(cmds) <= 5, name)
+            self.assertTrue(all(c.startswith('  hardware-bench') for c in cmds), cmds)
+            explained = [line for line in body.get('Examples', []) if line.startswith('      ')]
+            self.assertGreaterEqual(len(explained), len(cmds))
+            if name:
+                self.assertEqual(body['Switches'][-1], '  Global switches: hardware-bench --help')
+            else:
+                self.assertEqual(lines[-1], 'Run hardware-bench COMMAND --help for details.')
+                self.assertEqual(order, ['Usage', 'Commands', 'Switches', 'Examples'])
+                self.assertEqual([re.split(r'  +', x[2:]) for x in body['Commands']],
+                                 [[c['name'], c['summary']] for c in clispec.COMMANDS])
+
+    def test_switches_are_what_the_parser_takes(self):
+        cli = load_cli()
+
+        def taken(p):
+            return sorted(o for a in p._actions for o in a.option_strings)
+
+        def documented(text):
+            out = []
+            for label in switch_labels(sections(text)[0]['Switches']):
+                out += [f.split('=')[0] for f in label.split(', ')]
+            return sorted(out)
+        top = [s for s in clispec.PROGRAM['switches'] if s['long'] not in ('help', 'version')]
+        self.assertEqual(sorted(taken(cli.parser('hardware-bench', top)) + ['-h', '--help', '-V', '--version']),
+                         documented(helpfmt.program_help()))
+        for c in clispec.COMMANDS:
+            p = cli.parser('x', c.get('switches', ()), cli.POSITIONALS.get(c['name'], ()))
+            self.assertEqual(taken(p), documented(helpfmt.command_help(c)), c['name'])
+        self.assertEqual(set(clispec.COMMAND_NAMES), {'run', 'show', 'report', 'list', 'completion', 'manpage', 'help'})
+
+    def test_allowed_values_match_the_completions(self):
+        zsh = helpfmt.zsh_completion()
+        bash = helpfmt.bash_completion()
+        scopes = [(c['name'], helpfmt.command_help(c), c.get('switches', ())) for c in clispec.COMMANDS]
+        scopes.append(('main', helpfmt.program_help(), clispec.PROGRAM['switches']))
+        seen = 0
+        for scope, text, switches in scopes:
+            entries = {}
+            for line in sections(text)[0]['Switches']:
+                if re.match(r'^  [^ ]', line):
+                    key = re.split(r'  +', line[2:])[0]
+                    entries[key] = line
+                elif key:
+                    entries[key] += ' ' + line.strip()
+            for s in switches:
+                if not s['values']:
+                    continue
+                seen += 1
+                entry = entries[helpfmt.switch_label(s)]
+                in_help = re.search(r'\(([^()]*)\)$', entry).group(1).split(', ')
+                fn = re.search(rf"_hardware-bench_{scope}_{s['long']}\(\) {{(.*?)\n}}", zsh, re.S).group(1)
+                in_zsh = re.findall(r"^    '([^'\[]+)\[", fn, re.M)
+                in_bash = re.search(rf'{scope}:[^)]*--{s["long"]}\) values="([^"]*)"', bash).group(1).split()
+                self.assertEqual(in_help, [w for w, _ in s['values']], (scope, s['long']))
+                self.assertEqual(in_zsh, in_help, (scope, s['long']))
+                self.assertEqual(in_bash, in_help, (scope, s['long']))
+        self.assertEqual(seen, 2)
+
+    def test_help_forms_agree_and_time(self):
+        for name in (None,) + clispec.COMMAND_NAMES:
+            r, took = self.cli(*([name] if name else []), '--help')
+            self.assertEqual((r.returncode, r.stderr), (0, ''), name)
+            self.assertLess(took, 2.0, f'{name} --help took {took:.2f}s')
+            if took > 0.3:
+                print(f'warning: hardware-bench {name or ""} --help took {took:.2f}s', file=sys.stderr)
+            expect = helpfmt.program_help() if name is None else helpfmt.command_help(clispec.command(name))
+            self.assertEqual(r.stdout, expect + '\n')
+            if name:
+                self.assertEqual(self.cli(name, '-h')[0].stdout, r.stdout)
+                self.assertEqual(self.cli('help', name)[0].stdout, r.stdout)
+        self.assertEqual(self.cli('help')[0].stdout, helpfmt.program_help() + '\n')
+        self.assertEqual(self.cli('-h')[0].stdout, helpfmt.program_help() + '\n')
+        for args in (('nosuch',), ('nosuch', '--help'), ('help', 'nosuch')):
+            r, _ = self.cli(*args)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertEqual(r.stdout, '')
+            self.assertIn("unknown command 'nosuch'", r.stderr)
+        r, _ = self.cli('show', '--full')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('hardware-bench show --help', r.stderr)
+        self.assertEqual(self.cli('-V')[0].stdout, f'hardware-bench {clispec.version()}\n')
+
+    def test_width_and_color(self):
+        self.assertEqual(helpfmt.width({'FZF_PREVIEW_COLUMNS': '50', 'COLUMNS': '120'}), 50)
+        self.assertEqual(helpfmt.width({'COLUMNS': '120'}), 100)
+        r, _ = self.cli('run', '--help', FZF_PREVIEW_COLUMNS='50')
+        # line 1, usage lines and example commands are not wrapped; the rest is
+        wrapped = [x for x in r.stdout.splitlines()[1:] if not x.startswith('  hardware-bench')]
+        self.assertEqual([x for x in wrapped if len(x) > 50 and ' ' in x.strip()], [])
+        plain = self.cli('run', '--help')[0].stdout
+        self.assertNotIn('\x1b', plain)
+        colored = self.cli('run', '--help', CLICOLOR_FORCE='1')[0].stdout
+        self.assertIn('\x1b[', colored)
+        self.assertEqual(ANSI.sub('', colored), plain)
+        self.assertNotIn('\x1b', self.cli('run', '--help', CLICOLOR_FORCE='1', NO_COLOR='1')[0].stdout)
+        top = self.cli('--help', CLICOLOR_FORCE='1')[0].stdout
+        self.assertEqual(ANSI.sub('', top), self.cli('--help')[0].stdout)
+
+    def test_help_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = self.cli('run', '--help', HOME=d, HB_RESULTS=d + '/r', HB_NOTES=d + '/n.md', HB_PTS_HOME=d + '/p',
+                            XDG_DATA_HOME=d + '/x', XDG_CACHE_HOME=d + '/c')
+            self.assertEqual(r.returncode, 0)
+            self.assertEqual(os.listdir(d), [])
+
+    def test_completions_and_manpage(self):
+        self.assertEqual(self.cli('completion', 'zsh')[0].stdout, helpfmt.zsh_completion())
+        self.assertEqual(self.cli('completion', 'bash')[0].stdout, helpfmt.bash_completion())
+        self.assertEqual(self.cli('manpage')[0].stdout, helpfmt.manpage())
+        zsh = helpfmt.zsh_completion()
+        for c in clispec.COMMANDS:
+            self.assertIn(helpfmt.zq(c['name'] + ':' + c['summary']), zsh)
+            for s in c.get('switches', ()):
+                self.assertIn(helpfmt.zbr(s['about']).replace("'", "'\\''"), zsh)
+        if shutil.which('zsh'):
+            r = subprocess.run(['zsh', '-n', str(ROOT / 'share' / 'completions' / '_hardware-bench')],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        r = subprocess.run(['bash', '-n', str(ROOT / 'share' / 'completions' / 'hardware-bench.bash')],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        if shutil.which('groff'):
+            r = subprocess.run(['groff', '-man', '-ww', '-z', str(ROOT / 'share' / 'man' / 'hardware-bench.1')],
+                               capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stderr), (0, ''))
+
+    def test_bash_completion_offers_the_keys(self):
+        script = (f'source {ROOT}/share/completions/hardware-bench.bash; '
+                  'COMP_WORDS=(hardware-bench run --only coremark,py); COMP_CWORD=3; _hardware_bench; '
+                  'echo "${COMPREPLY[*]}"; '
+                  'COMP_WORDS=(hardware-bench sh); COMP_CWORD=1; _hardware_bench; echo "${COMPREPLY[*]}"')
+        r = subprocess.run(['bash', '--norc', '-c', script], capture_output=True, text=True,
+                           env=dict(os.environ, HISTFILE=''))
+        self.assertEqual(r.stdout.splitlines(), ['coremark,pybench', 'show'], r.stderr)
 
 
 if __name__ == '__main__':

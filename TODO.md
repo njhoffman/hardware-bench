@@ -34,3 +34,22 @@ Reviewed: 2026-11-01
   self-contained.
 - [ ] **CI.** (p3) [test] (added 2026-11-01) Run `just test` and `just lint` on push (GitHub
   Actions; the stub suite needs no PHP).
+
+## 3. Completion data (2026-12-12)
+
+- [ ] **Completion data, the help-format v1 addendum.** (p2) [feature] (added 2026-12-12) The
+  "Completion data" rule now in `~/.claude/CLAUDE.md`'s --help format (settled with the fzf-tab
+  session on 2026-12-12; fzf-tab's list and preview show it):
+  - Every item `hardware-bench`'s zsh completion offers has a description and something to preview:
+    subcommands their line-1 summary and their help, switches their Switches entry, and literal
+    values (fields, tags, modes, names from the tool's data) a one-line summary in the list and a
+    page of their own, `hardware-bench help TOPIC`: help-format v1 (line 1 `hardware-bench TOPIC - summary`, Usage,
+    Description, Examples), fast and side-effect free, an unknown topic exits non-zero.
+  - The data lives in the same spec as the help, man page and completions; a test fails when an
+    item lacks its summary or its page.
+  - Subcommands and switches in separate completion groups (zsh tags), never one mixed group.
+  - Where `hardware-bench` has fields: the forms exact and the same everywhere, `FIELD:VALUE` filters
+    (`~FIELD:VALUE` excludes), `FIELD=VALUE`, `FIELD=+VALUE` and `FIELD=-VALUE` assign.
+  - Every Examples entry a whole command starting with `hardware-bench`, copyable as typed (quoted values
+    quoted), its explanation line under it at indent 6: fzf-tab's examples group (shell 0.232.0)
+    offers them as completions filtered by the words typed, the explanation as the description.
